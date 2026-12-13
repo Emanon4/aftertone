@@ -19,19 +19,27 @@ function loadTurnstile(): Promise<TurnstileApi> {
 }
 
 /** Runs an invisible Turnstile check only when the API asks for one; the script is not loaded otherwise. */
-export async function getTurnstileToken(siteKey: string, lang: "zh" | "en"): Promise<string> {
+export async function getTurnstileToken(siteKey: string, lang: "zh" | "en", signal: AbortSignal): Promise<string> {
  const turnstile = await loadTurnstile();
+ signal.throwIfAborted();
  const host = document.createElement("div");
  host.className = "turnstile-host";
  document.body.appendChild(host);
  try {
+  let id: string | undefined, timer: ReturnType<typeof setTimeout> | undefined;
+  let abort: () => void = () => {};
   return await new Promise<string>((resolve, reject) => {
-   const id = turnstile.render(host, {
+   abort = () => reject(signal.reason);
+   signal.addEventListener("abort", abort, { once: true });
+   id = turnstile.render(host, {
     sitekey: siteKey, size: "flexible", appearance: "interaction-only", language: lang === "zh" ? "zh-cn" : "en",
     callback: (token: string) => resolve(token), "error-callback": () => reject(new Error("turnstile")), "timeout-callback": () => reject(new Error("turnstile")),
    });
-   setTimeout(() => reject(new Error("turnstile")), 60_000);
-   void id;
+   timer = setTimeout(() => reject(new Error("turnstile")), 60_000);
+  }).finally(() => {
+   signal.removeEventListener("abort", abort);
+   clearTimeout(timer);
+   try { if (id) turnstile.remove(id); } catch { /* Already gone. */ }
   });
  } finally { host.remove(); }
 }
