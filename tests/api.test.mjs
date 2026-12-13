@@ -240,6 +240,9 @@ test('visitor limits count IPv6 per /64 and need a secret salt',async()=>{
  assert.equal(visitorNetwork('203.0.113.9'),'203.0.113.9');
  assert.equal(visitorNetwork('2001:db8:0:1::5'),visitorNetwork('2001:0db8:0000:0001:ffff:1:2:3'));
  assert.notEqual(visitorNetwork('2001:db8:0:1::5'),visitorNetwork('2001:db8:0:2::5'));
+ assert.notEqual(visitorNetwork('2001:db8::192.0.2.1'),visitorNetwork('2001:db9::192.0.2.1'));
+ assert.equal(visitorNetwork('2001:db8::192.0.2.1'),visitorNetwork('2001:db8::c000:201'));
+ assert.equal(visitorNetwork('0:0:0:0:0:ffff:c633:6404'),'198.51.100.4');
  assert.equal(visitorNetwork('::ffff:198.51.100.4'),'198.51.100.4');
  const f=setup(5);delete f.env.TYPESAFE_API_KEY;
  const response=await f.api(withIp('/api/recommend',{...body,modelConfig:{provider:'jev'}},'203.0.113.9',{'X-Model-Api-Key':'k'}),f.env);

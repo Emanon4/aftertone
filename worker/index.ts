@@ -60,12 +60,20 @@ export async function visitorBucket(env: AftertoneApiEnv, ip: string, now: numbe
 }
 export function visitorNetwork(ip: string): string {
  if (!ip.includes(":")) return ip;
- // An IPv4-mapped address (::ffff:192.0.2.1) is one IPv4 visitor, not a /64.
- if (ip.includes(".")) return ip.slice(ip.lastIndexOf(":") + 1);
+ // Expand a dotted tail before checking the IPv4-mapped prefix.
+ if (ip.includes(".")) {
+  const start = ip.lastIndexOf(":") + 1;
+  const [a, b, c, d] = ip.slice(start).split(".").map(Number);
+  ip = ip.slice(0, start) + (a * 256 + b).toString(16) + ":" + (c * 256 + d).toString(16);
+ }
  let groups: string[];
  const [head, tail] = ip.toLowerCase().split("::");
  if (tail === undefined) groups = head.split(":");
  else { const left = head ? head.split(":") : [], right = tail ? tail.split(":") : []; groups = [...left, ...Array(Math.max(0, 8 - left.length - right.length)).fill("0"), ...right]; }
+ const words = groups.map(group => parseInt(group, 16));
+ if (words.length === 8 && words.slice(0, 5).every(word => word === 0) && words[5] === 0xffff) {
+  return [words[6] >> 8, words[6] & 255, words[7] >> 8, words[7] & 255].join(".");
+ }
  return `${groups.slice(0, 4).map(group => group.replace(/^0+(?=.)/, "")).join(":")}::/64`;
 }
 function sameFingerprint(left: string, right: string): boolean {

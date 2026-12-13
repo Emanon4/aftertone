@@ -8,12 +8,12 @@ const progress = (scored: number, total = 600) => ({ scoredCount: scored, totalC
 const JOB = "11111111-1111-4111-8111-111111111111";
 
 type Api = { recommendBodies: unknown[]; steps: number; cancels: number; polls: number };
-async function mockApi(page: Page, options: { driver?: "server" | "client" } = {}): Promise<Api> {
+async function mockApi(page: Page, options: { driver?: "server" | "client"; verification?: boolean } = {}): Promise<Api> {
  const api: Api = { recommendBodies: [], steps: 0, cancels: 0, polls: 0 };
  const json = (route: Route, body: unknown, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
  await page.route("**/api/**", async route => {
   const url = new URL(route.request().url()), path = url.pathname;
-  if (path === "/api/library") return json(route, { tracks: 145548, artists: 6965, previewable: 145536, candidateLimit: 600, recallPool: 5000, available: true, byokAvailable: true, quota: { siteDaily: 100, personalDaily: 30, ipDaily: 20 }, turnstileSiteKey: null });
+  if (path === "/api/library") return json(route, { tracks: 145548, artists: 6965, previewable: 145536, candidateLimit: 600, recallPool: 5000, available: true, byokAvailable: true, quota: { siteDaily: 100, personalDaily: 30, ipDaily: 20 }, turnstileSiteKey: options.verification ? "test" : null });
   if (path === "/api/music" && url.searchParams.get("q")) return json(route, { tracks: [seed, track(2)] });
   if (path === "/api/music") return json(route, { track: { ...track(Number(url.searchParams.get("id"))), preview: undefined } });
   if (path === "/api/recommend") { api.recommendBodies.push(route.request().postDataJSON()); return json(route, { jobId: JOB, status: "pending", nextStep: 0, totalSteps: 2, progress: progress(0), driver: options.driver || "client" }, 201); }
@@ -131,4 +131,37 @@ test("playing from the saved rail previews without replacing the current round",
  await expect(page.locator(".seed-chip")).toHaveCount(0);
  await savedRail.locator(".record-text").first().click();
  await expect(page.locator(".seed-chip")).toContainText("Show Me How");
+});
+
+test("cancelling verification ignores late tokens and allows a fresh round", async ({ page }) => {
+ const api = await mockApi(page, { verification: true });
+ await page.addInitScript(() => {
+  const callbacks: ((token: string) => void)[] = [];
+  Object.assign(window, {
+   turnstile: {
+    render(_: HTMLElement, options: { callback: (token: string) => void }) {
+     callbacks.push(options.callback);
+     return String(callbacks.length);
+    },
+    remove() {},
+   },
+   completeCheck: (i: number) => callbacks[i]("token-" + i),
+  });
+ });
+ await page.goto("./");
+ await chooseSeed(page);
+ const find = page.getByRole("button", { name: /寻找我的七首/ });
+ await find.click();
+ await expect(page.locator(".turnstile-host")).toHaveCount(1);
+ await page.getByRole("button", { name: "取消", exact: true }).click();
+ await expect(page.locator(".turnstile-host")).toHaveCount(0, { timeout: 2000 });
+ await find.click();
+ await expect(page.locator(".turnstile-host")).toHaveCount(1);
+ await page.evaluate(() => {
+  const { completeCheck } = window as unknown as { completeCheck: (i: number) => void };
+  completeCheck(0);
+  completeCheck(1);
+ });
+ await expect(page.locator(".hero-title")).toHaveText("Song 100");
+ expect(api.recommendBodies).toMatchObject([{ turnstileToken: "token-1" }]);
 });

@@ -41,7 +41,7 @@ export default function App() {
  const [modelSettings, setModelSettings] = useState<ModelSettings>({ mode: "site" }), [modelOpen, setModelOpen] = useState(false), [aboutOpen, setAboutOpen] = useState(false);
  const searchInput = useRef<HTMLInputElement | null>(null), searchAbort = useRef<AbortController | null>(null);
  // Set while the human check runs, before the job hook reports busy: a second click must not start a second round.
- const [starting, setStarting] = useState(false), startingRef = useRef(false);
+ const [starting, setStarting] = useState(false), startingRef = useRef<AbortController | null>(null);
 
  const showError = useCallback((message: string) => setError(message), []);
  const playerMessages = useMemo(() => ({ noPreview: t("error.noPreview"), playAgain: t("error.playAgain"), audio: t("error.audio") }), [t]);
@@ -100,8 +100,15 @@ export default function App() {
  };
 
  const scrollTo = (selector: string, block: ScrollLogicalPosition = "start") => requestAnimationFrame(() => document.querySelector(selector)?.scrollIntoView({ behavior: "smooth", block }));
+ function cancelRound() {
+  startingRef.current?.abort();
+  startingRef.current = null;
+  setStarting(false);
+  job.cancel();
+ }
+ useEffect(() => () => startingRef.current?.abort(), []);
  function choose(track: Track) {
-  job.cancel(); searchAbort.current?.abort(); setSearching(false);
+  cancelRound(); searchAbort.current?.abort(); setSearching(false);
   setSeed(track); setResults(null); setRecommendations(null); setMeta(null); setRound(0); setError(""); setView("discover");
   scrollTo(".console", "center");
  }
@@ -126,9 +133,17 @@ export default function App() {
   const snapshot = modelRequestSnapshot(modelSettings);
   let turnstileToken: string | undefined;
   if (library.turnstileSiteKey) {
-   startingRef.current = true; setStarting(true);
-   try { turnstileToken = await getTurnstileToken(library.turnstileSiteKey, lang); } catch { setError(t("error.turnstile")); return; }
-   finally { startingRef.current = false; setStarting(false); }
+   const check = new AbortController();
+   startingRef.current = check; setStarting(true);
+   try {
+    turnstileToken = await getTurnstileToken(library.turnstileSiteKey, lang, check.signal);
+    if (check.signal.aborted) return;
+   } catch {
+    if (!check.signal.aborted) setError(t("error.turnstile"));
+    return;
+   } finally {
+    if (startingRef.current === check) { startingRef.current = null; setStarting(false); }
+   }
   }
   const excluded = [...new Set([...dismissed, ...saved, ...(excludePrevious ? recommendations || [] : [])].map(trackKey))].slice(0, 150);
   const avoidArtists = [...new Set(dismissed.filter(d => d.dismissReason === "artist").map(d => d.artist))].slice(0, 30);
@@ -188,9 +203,9 @@ export default function App() {
     <div className="page">
      <DiscoveryConsole ref={searchInput} query={query} onQuery={setQuery} onSearch={q => void search(q)} searching={searching}
       results={results} onCloseResults={() => setResults(null)} onPreview={player.play} onChoose={choose}
-      seed={seed} onClearSeed={() => { job.cancel(); setSeed(null); setRecommendations(null); setMeta(null); }}
+      seed={seed} onClearSeed={() => { cancelRound(); setSeed(null); setRecommendations(null); setMeta(null); }}
       direction={direction} onDirection={setDirection} notes={notes} onNotes={setNotes}
-      busy={job.busy || starting} progress={job.progress} serverDriven={job.serverDriven} onFind={() => void recommend()} onCancel={job.cancel} previewOnly={previewOnly} />
+      busy={job.busy || starting} progress={job.progress} serverDriven={job.serverDriven} onFind={() => void recommend()} onCancel={cancelRound} previewOnly={previewOnly} />
      <button className="model-chip" onClick={() => setModelOpen(true)}>{modelChip}<ArrowRight size={13} /></button>
 
      {error && <div className="alert" role="alert"><Info size={18} /><span>{error}</span><button className="icon-btn" onClick={() => setError("")} aria-label={t("error.close")}><X size={16} /></button></div>}

@@ -109,3 +109,11 @@ test('a falsy rejection also stops all later paid batches',async()=>{
   batchSize:1,concurrency:2,fetcher:async()=>{calls++;throw undefined;},
  }),JevScoringError);assert.equal(calls,2);
 });
+
+test('decade-qualified exclusions only affect matching versions in that decade',()=>{
+ const songs=[song(1,{title:'Track (Live)',year:'1985'}),song(2,{title:'Track (Live)',year:'1995'}),song(3,{title:'Track',year:'1981'}),song(4,{title:'Track (Remix)',year:'1983'}),song(5,{title:'Track (Live)'})];
+ const ids=notes=>applyExplicitFilters(songs,notes).map(x=>x.id);
+ assert.deepEqual(ids('不要80年代现场版'),['2','3','4','5']);
+ assert.deepEqual(ids('不要 80 年代的混音，排除现场'),['3']);
+ assert.deepEqual(ids('without 1980s live'),['2','3','4','5']);
+});
