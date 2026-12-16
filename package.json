@@ -23,7 +23,7 @@
     "compare:prerank": "node scripts/compare-prerank.mjs"
   },
   "dependencies": {
-    "lucide-react": "^1.89.0",
+    "lucide-react": "^1.91.0",
     "radix-ui": "^1.8.4",
     "react": "19.3.1",
     "react-dom": "19.3.1"
@@ -31,7 +31,7 @@
   "devDependencies": {
     "@cloudflare/workers-types": "5.20261209.1",
     "@eslint/js": "^10.0.1",
-    "@playwright/test": "^1.65.2",
+    "@playwright/test": "^1.66.0",
     "@types/node": "22.20.8",
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
